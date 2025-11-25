@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Pedidos PuroCoco</title>
+    
+    <!-- 1. Estilos: Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        background: '#000000',
+                        surface: '#1a1a1a',
+                        surfaceHighlight: '#2a2a2a',
+                        primary: '#ffffff',
+                    },
+                    animation: {
+                        'fade-in': 'fadeIn 0.3s ease-out forwards',
+                        'typing': 'typing 1.4s infinite ease-in-out both',
+                    },
+                    keyframes: {
+                        fadeIn: {
+                            '0%': { opacity: '0', transform: 'translateY(10px)' },
+                            '100%': { opacity: '1', transform: 'translateY(0)' },
+                        },
+                        typing: {
+                            '0%, 80%, 100%': { transform: 'scale(0)' },
+                            '40%': { transform: 'scale(1)' },
+                        },
+                    },
+                },
+            },
+        }
+    </script>
+    <style>
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        /* Fix para iOS inputs */
+        input, textarea, button, select, a { -webkit-tap-highlight-color: transparent; }
+        body, html { height: 100%; margin: 0; overflow: hidden; }
+    </style>
+
+    <!-- 2. React y Babel (CDNs Públicos Estándar) -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "react/": "https://aistudiocdn.com/react@^19.2.0/",
+    "react": "https://aistudiocdn.com/react@^19.2.0",
+    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.0/",
+    "lucide-react": "https://aistudiocdn.com/lucide-react@^0.554.0"
+  }
+}
+</script>
+</head>
+<body class="bg-background text-white h-screen w-full overflow-hidden selection:bg-white selection:text-black">
+
+    <div id="root" class="h-full w-full"></div>
+
+    <!-- 3. Código de la Aplicación -->
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useCallback } = React;
+
+        // --- CONSTANTS ---
+        // Tu URL de Google Apps Script
+        const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwB6bjPKawplQBvI5LL-69auss1090TcdCWkvQzP2uVlVUdpWZeHEUu2jY31PPaKuSn/exec';
+        const INITIAL_MESSAGE = "¡Hola! Bienvenido a nuestro sistema de pedidos. 🥥\n\n¿Cuál es el nombre de tu negocio o empresa?";
+
+        const ORDER_STEPS = [
+            {
+                question: INITIAL_MESSAGE,
+                field: "nombreNegocio",
+                validate: (value) => value.trim().length > 0
+            },
+            {
+                question: (data) => `Perfecto, ${data.nombreNegocio}. 📍\n\n¿Cuál es el lugar de entrega?`,
+                field: "lugarEntrega",
+                validate: (value) => value.trim().length > 0
+            },
+            {
+                question: "Excelente. 🥥\n\n¿Cuántas aguas de coco necesitas?\n\n(Escribe el número, o escribe 0 si no quieres)",
+                field: "cantidadCoco",
+                validate: (value) => !isNaN(Number(value)) && parseInt(value) >= 0
+            },
+            {
+                question: "Perfecto. 🥤\n\n¿Cuántas aguas de jamaica necesitas?\n\n(Escribe el número, o escribe 0 si no quieres)",
+                field: "cantidadTamarindo",
+                validate: (value) => !isNaN(Number(value)) && parseInt(value) >= 0
+            },
+            {
+                question: "Entendido. 🔄\n\n¿Cuántas aguas de coco caducadas tienes para cambio?\n\n(Escribe el número, o escribe 0 si no tienes)",
+                field: "cocoCaducado",
+                validate: (value) => !isNaN(Number(value)) && parseInt(value) >= 0
+            },
+            {
+                question: "Perfecto. 🔄\n\n¿Cuántas aguas de jamaica caducadas tienes para cambio?\n\n(Escribe el número, o escribe 0 si no tienes)",
+                field: "tamarindoCaducado",
+                validate: (value) => !isNaN(Number(value)) && parseInt(value) >= 0
+            }
+        ];
+
+        // --- ICONS (SVG Inline para evitar dependencias externas) ---
+        const IconUser = () => (
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        );
+        const IconBot = () => (
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>
+        );
+        const IconSend = () => (
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+        );
+
+        // --- SERVICES ---
+        const saveOrderToGoogleSheets = async (orderData) => {
+            try {
+                // Validación simple de URL
+                if (APPS_SCRIPT_URL.includes('/macros/library/') || APPS_SCRIPT_URL.includes('/edit')) {
+                    throw new Error('URL INCORRECTA: Usa la URL que termina en /exec');
+                }
+
+                // Petición fetch compatible con Google Sites (iframe)
+                const response = await fetch(APPS_SCRIPT_URL, {
+                    method: 'POST',
+                    redirect: "follow", 
+                    credentials: 'omit', // CRITICO: Evita errores de login en iframes
+                    headers: { "Content-Type": "text/plain;charset=utf-8" },
+                    body: JSON.stringify({ ...orderData, fecha_pedido: new Date().toISOString() })
+                });
+
+                if (!response.ok) throw new Error(`Error HTTP: ${response.status}`);
+                
+                const data = await response.json();
+                if (data.status === 'error') throw new Error(data.message || 'Error script');
+                
+                return { success: true, data };
+            } catch (error) {
+                console.error('Error:', error);
+                let msg = error.message || 'Error desconocido';
+                if (msg === 'Failed to fetch' || msg.includes('NetworkError')) {
+                    msg = 'ERROR CONEXIÓN: Google bloqueó la conexión. Verifica que el Script tenga acceso "Cualquiera" (Anyone).';
+                }
+                return { success: false, error: msg };
+            }
+        };
+
+        // --- COMPONENTS ---
+        const ChatMessage = ({ message }) => {
+            const isUser = message.role === 'user';
+            return (
+                <div className={`flex gap-3 w-full animate-fade-in ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
+                    <div className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center ${isUser ? 'bg-white text-black' : 'bg-surfaceHighlight text-white'}`}>
+                        {isUser ? <IconUser /> : <IconBot />}
+                    </div>
+                    <div className={`max-w-[75%] sm:max-w-[70%] px-4 py-3 rounded-2xl text-sm sm:text-base leading-relaxed whitespace-pre-line shadow-sm ${isUser ? 'bg-white text-black rounded-tr-none' : 'bg-surfaceHighlight text-white rounded-tl-none'}`}>
+                        {message.content}
+                    </div>
+                </div>
+            );
+        };
+
+        const TypingIndicator = () => (
+            <div className="flex gap-3 w-full animate-fade-in">
+                <div className="flex-shrink-0 w-8 h-8 rounded-full bg-surfaceHighlight text-white flex items-center justify-center">
+                    <IconBot />
+                </div>
+                <div className="bg-surfaceHighlight px-4 py-4 rounded-2xl rounded-tl-none flex items-center gap-1 h-[46px]">
+                    <div className="w-2 h-2 bg-neutral-500 rounded-full animate-bounce [animation-delay:-0.3s]"></div>
+                    <div className="w-2 h-2 bg-neutral-500 rounded-full animate-bounce [animation-delay:-0.15s]"></div>
+                    <div className="w-2 h-2 bg-neutral-500 rounded-full animate-bounce"></div>
+                </div>
+            </div>
+        );
+
+        // --- HOOK LOGIC ---
+        const useChatLogic = () => {
+            const [messages, setMessages] = useState([
+                { id: 'init', role: 'assistant', content: INITIAL_MESSAGE, timestamp: Date.now() }
+            ]);
+            const [orderData, setOrderData] = useState({
+                nombreNegocio: "", lugarEntrega: "", cantidadCoco: 0, cantidadTamarindo: 0,
+                cocoCaducado: 0, tamarindoCaducado: 0, pedidoConfirmado: false, step: 0
+            });
+            const [isTyping, setIsTyping] = useState(false);
+
+            const generateSummary = (data) => {
+                const totalCoco = Number(data.cantidadCoco);
+                const totalTamarindo = Number(data.cantidadTamarindo);
+                const cambiosCoco = Number(data.cocoCaducado);
+                const cambiosTamarindo = Number(data.tamarindoCaducado);
+                
+                let resumen = `📋 RESUMEN DE TU PEDIDO\n\n`;
+                resumen += `🏢 Negocio: ${data.nombreNegocio}\n`;
+                resumen += `📍 Entrega en: ${data.lugarEntrega}\n\n`;
+                resumen += `📦 PEDIDO:\n`;
+                if (totalCoco > 0) resumen += `• Agua de coco: ${totalCoco} unidades\n`;
+                if (totalTamarindo > 0) resumen += `• Agua de jamaica: ${totalTamarindo} unidades\n`;
+                if (totalCoco === 0 && totalTamarindo === 0) resumen += `• Sin productos nuevos\n`;
+                resumen += `\n🔄 CAMBIOS POR CADUCIDAD:\n`;
+                if (cambiosCoco > 0) resumen += `• Coco caducado: ${cambiosCoco} unidades\n`;
+                if (cambiosTamarindo > 0) resumen += `• Jamaica caducado: ${cambiosTamarindo} unidades\n`;
+                if (cambiosCoco === 0 && cambiosTamarindo === 0) resumen += `• Sin cambios\n`;
+                resumen += `\n¿Es correcta esta información?\n\n`;
+                resumen += `Escribe:\n• "confirmar" para procesar el pedido\n• "cancelar" para empezar de nuevo`;
+                return resumen;
+            };
+
+            const processMessage = async (userText) => {
+                const userMsg = { id: Date.now().toString(), role: 'user', content: userText, timestamp: Date.now() };
+                setMessages(prev => [...prev, userMsg]);
+                setIsTyping(true);
+                await new Promise(resolve => setTimeout(resolve, 600));
+
+                let responseContent = "";
+                const lowerText = userText.toLowerCase().trim();
+
+                // Lógica de comandos y pasos
+                if (lowerText.includes('nuevo pedido') || lowerText === 'nuevo' || lowerText === 'ordenar') {
+                    setOrderData({ nombreNegocio: "", lugarEntrega: "", cantidadCoco: 0, cantidadTamarindo: 0, cocoCaducado: 0, tamarindoCaducado: 0, pedidoConfirmado: false, step: 0 });
+                    responseContent = INITIAL_MESSAGE;
+                } else if (['hola', 'buenos', 'buenas'].some(g => lowerText.includes(g))) {
+                    responseContent = "¡Hola! 👋\n\nBienvenido a PuroCoco.\n\nEscribe 'nuevo pedido' para comenzar.";
+                } else if (lowerText === 'ayuda' || lowerText === 'info') {
+                    responseContent = "ℹ️ INFORMACIÓN\n\nPuedo ayudarte a realizar pedidos de:\n• Agua de coco 🥥\n• Agua de jamaica\n• Ambas\n\nEscribe 'nuevo pedido' para comenzar.";
+                } else if (orderData.step < ORDER_STEPS.length) {
+                    const currentStep = ORDER_STEPS[orderData.step];
+                    if (currentStep.validate(userText)) {
+                        const newData = { ...orderData };
+                        const field = currentStep.field;
+                        newData[field] = ['cantidadCoco', 'cantidadTamarindo', 'cocoCaducado', 'tamarindoCaducado'].includes(field) ? parseInt(userText) : userText;
+                        newData.step += 1;
+                        setOrderData(newData);
+
+                        if (newData.step >= ORDER_STEPS.length) {
+                            responseContent = generateSummary(newData);
+                        } else {
+                            const nextQ = ORDER_STEPS[newData.step].question;
+                            responseContent = typeof nextQ === 'function' ? nextQ(newData) : nextQ;
+                        }
+                    } else {
+                        responseContent = "❌ Respuesta no válida. Por favor verifica tu respuesta (debe ser un número si se pide cantidad).";
+                    }
+                } else if (!orderData.pedidoConfirmado) {
+                    if (lowerText.includes('confirmar')) {
+                        const confirmedData = { ...orderData, pedidoConfirmado: true };
+                        setOrderData(confirmedData);
+                        
+                        // Mensaje intermedio
+                        setMessages(prev => [...prev, { id: Date.now().toString() + 'wait', role: 'assistant', content: "⏳ Procesando pedido...", timestamp: Date.now() }]);
+                        
+                        const result = await saveOrderToGoogleSheets(confirmedData);
+                        
+                        // Eliminar mensaje de espera (opcional, o simplemente añadir el resultado)
+                        if (result.success) {
+                            responseContent = `✅ ¡PEDIDO CONFIRMADO!\n\nGuardado exitosamente.\nRecibirás tu pedido pronto.\n\nEscribe "nuevo pedido" para otra orden.`;
+                        } else {
+                            responseContent = `⚠️ ERROR:\n${result.error}`;
+                        }
+                    } else if (lowerText.includes('cancelar')) {
+                        setOrderData({ nombreNegocio: "", lugarEntrega: "", cantidadCoco: 0, cantidadTamarindo: 0, cocoCaducado: 0, tamarindoCaducado: 0, pedidoConfirmado: false, step: 0 });
+                        responseContent = "❌ Cancelado. Empecemos de nuevo.\n\n" + INITIAL_MESSAGE;
+                    } else {
+                        responseContent = "⚠️ Por favor escribe 'confirmar' o 'cancelar'.";
+                    }
+                } else {
+                    responseContent = "No entendí. Escribe 'nuevo pedido' para comenzar.";
+                }
+
+                setMessages(prev => [...prev, { id: Date.now().toString() + 'b', role: 'assistant', content: responseContent, timestamp: Date.now() }]);
+                setIsTyping(false);
+            };
+
+            return { messages, isTyping, sendMessage: processMessage };
+        };
+
+        // --- APP MAIN COMPONENT ---
+        const App = () => {
+            const { messages, isTyping, sendMessage } = useChatLogic();
+            const [inputText, setInputText] = useState('');
+            const messagesEndRef = useRef(null);
+            const inputRef = useRef(null);
+
+            useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, isTyping]);
+            useEffect(() => { inputRef.current?.focus(); }, []);
+
+            const handleSend = () => {
+                if (!inputText.trim() || isTyping) return;
+                sendMessage(inputText);
+                setInputText('');
+                inputRef.current?.focus();
+            };
+
+            return (
+                <div className="flex flex-col h-full max-w-3xl mx-auto bg-black relative shadow-2xl border-x border-neutral-900">
+                    {/* Header */}
+                    <header className="flex-shrink-0 px-6 py-4 border-b border-neutral-900 bg-black/95 backdrop-blur-sm z-10 flex items-center gap-3">
+                        <div className="w-3 h-3 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.5)]"></div>
+                        <h1 className="text-lg font-medium tracking-wide text-white">Pedidos PuroCoco</h1>
+                    </header>
+
+                    {/* Chat */}
+                    <main className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 scroll-smooth no-scrollbar">
+                        {messages.map((msg) => <ChatMessage key={msg.id} message={msg} />)}
+                        {isTyping && <TypingIndicator />}
+                        <div ref={messagesEndRef} />
+                    </main>
+
+                    {/* Input */}
+                    <footer className="flex-shrink-0 p-4 border-t border-neutral-900 bg-black pb-safe">
+                        <div className="flex items-center gap-3 max-w-full">
+                            <input
+                                ref={inputRef}
+                                type="text"
+                                value={inputText}
+                                onChange={(e) => setInputText(e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+                                placeholder="Escribe un mensaje..."
+                                className="flex-1 bg-neutral-900 text-white placeholder-neutral-500 rounded-full px-5 py-3.5 focus:outline-none focus:ring-1 focus:ring-neutral-700 transition-all border border-neutral-800"
+                                disabled={isTyping}
+                                autoComplete="off"
+                            />
+                            <button
+                                onClick={handleSend}
+                                disabled={!inputText.trim() || isTyping}
+                                className="flex-shrink-0 w-[50px] h-[50px] rounded-full bg-white text-black flex items-center justify-center hover:scale-105 active:scale-95 disabled:opacity-40 disabled:hover:scale-100 disabled:cursor-not-allowed transition-all duration-200 shadow-lg shadow-white/10"
+                            >
+                                <IconSend />
+                            </button>
+                        </div>
+                        <div className="text-[10px] text-neutral-600 text-center mt-2 select-none">
+                            Desarrollado por PuroCoco AI
+                        </div>
+                    </footer>
+                </div>
+            );
+        };
+
+        // --- MOUNT ---
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
